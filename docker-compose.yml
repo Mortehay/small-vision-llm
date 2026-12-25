@@ -128,6 +128,15 @@ services:
       - OLLAMA_API_URL=${OLLAMA_API_URL}
       - WEB_USER=${WEB_USER}
       - WEB_PASS=${WEB_PASS}
+      # Recognition on the asset computer; off while VISION_URL is empty
+      - VISION_URL=${VISION_URL:-}
+      - VISION_TOKEN=${VISION_TOKEN:-}
+      - VISION_DETECTOR=${VISION_DETECTOR:-}
+      - VISION_VLM=${VISION_VLM:-}
+      - VISION_TASK=${VISION_TASK:-}
+      - VISION_TEXT=${VISION_TEXT:-}
+      - VISION_MINUTES=${VISION_MINUTES:-}
+      - VISION_FPS=${VISION_FPS:-}
     volumes:
       - /dev:/dev
       - ./scripts:/app/scripts
