@@ -86,7 +86,9 @@ services:
     networks:
       - local-ai-net
       - shared-ai-network
-    # No published port: the camera control has no login, and only stream-operations calls it, over local-ai-net.
+    # For tests from this computer only: the camera control has no login. stream-operations calls it over local-ai-net.
+    ports:
+      - "127.0.0.1:5000:5000"
     volumes:
       - /dev:/dev
       - ./scripts:/app
