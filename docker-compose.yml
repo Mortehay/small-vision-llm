@@ -86,8 +86,9 @@ services:
     networks:
       - local-ai-net
       - shared-ai-network
+    # For tests from this computer only: the camera control has no login. stream-operations calls it over local-ai-net.
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       - /dev:/dev
       - ./scripts:/app
@@ -128,6 +129,15 @@ services:
       - OLLAMA_API_URL=${OLLAMA_API_URL}
       - WEB_USER=${WEB_USER}
       - WEB_PASS=${WEB_PASS}
+      # Recognition on the asset computer; off while VISION_URL is empty
+      - VISION_URL=${VISION_URL:-}
+      - VISION_TOKEN=${VISION_TOKEN:-}
+      - VISION_DETECTOR=${VISION_DETECTOR:-}
+      - VISION_VLM=${VISION_VLM:-}
+      - VISION_TASK=${VISION_TASK:-}
+      - VISION_TEXT=${VISION_TEXT:-}
+      - VISION_MINUTES=${VISION_MINUTES:-}
+      - VISION_FPS=${VISION_FPS:-}
     volumes:
       - /dev:/dev
       - ./scripts:/app/scripts

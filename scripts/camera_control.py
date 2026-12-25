@@ -92,7 +92,7 @@ def start_stream():
         
         time.sleep(2.0)
         if process.poll() is not None:
-            return jsonify({"error": "FFmpeg exited immediately", "cmd": " ".join(cmd)}), 500
+            return jsonify({"error": "FFmpeg exited immediately. See /tmp/ffmpeg_debug.log in stream-cam."}), 500
             
         return jsonify({"status": "Stream started", "pid": process.pid}), 200
     except Exception as e:
@@ -106,4 +106,4 @@ def stop_stream():
     return jsonify({"status": "Stopped"}), 200
 
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='0.0.0.0', port=5000)

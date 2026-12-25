@@ -13,6 +13,8 @@ from datetime import datetime
 import socket
 import signal
 
+from vision_client import VisionClient
+
 # --- CONFIGURATION ---
 STREAM_NAME = os.environ.get("STREAM_NAME", "default")
 LLM_NAME = "SmolVLM-500M-Instruct-fer0" # Keeping model name but prefixing paths with stream name
@@ -212,6 +214,9 @@ def run_analysis_loop():
     ]
     udp_out_pipe = subprocess.Popen(udp_out_cmd, stdin=subprocess.PIPE, bufsize=10**7)
     
+    vision = VisionClient(STREAM_NAME, logger)
+    vision.start()
+
     frame_count = 0
     saved_count = 0
 
@@ -227,12 +232,17 @@ def run_analysis_loop():
                 time.sleep(1)
                 continue
 
+            # The output streams below expect exactly this size.
+            if frame.shape[:2] != (480, 640):
+                frame = cv2.resize(frame, (640, 480))
+
             # --- 3. PUSH TO OUTPUT STREAMS ---
+            vision.offer(frame)
             try:
-                frame_bytes = frame.tobytes()
-                udp_out_pipe.stdin.write(frame_bytes)
-                raw_hls.stdin.write(frame_bytes)
-                proc_hls.stdin.write(frame_bytes)
+                raw_hls.stdin.write(frame.tobytes())
+                processed = vision.draw(frame).tobytes()
+                udp_out_pipe.stdin.write(processed)
+                proc_hls.stdin.write(processed)
             except Exception as pipe_err:
                 logger.error(f"Pipe error: {pipe_err}")
 
@@ -249,6 +259,7 @@ def run_analysis_loop():
     except Exception as e:
         logger.error(f"Error in analysis loop: {e}")
     finally:
+        vision.close()
         cap.release()
         for p in [udp_out_pipe, proc_hls, raw_hls]:
             if p.stdin:

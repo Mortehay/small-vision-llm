@@ -14,6 +14,8 @@ from datetime import datetime
 import numpy as np
 import cv2
 import io
+import re
+from urllib.parse import urlsplit
 
 from flask import Flask, jsonify, send_from_directory, send_file, request
 from flask_socketio import SocketIO
@@ -60,12 +62,35 @@ def get_db_connection():
 # Global to track current active stream config
 active_stream_config = None
 
+# Our own page, opened from this computer or the home network. Other websites may not read the video or press buttons.
+PAGE_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}):(5173|5001)$")
+
+def is_our_page(origin, *_):
+    return bool(PAGE_ORIGIN.match(origin or ""))
+
 app = Flask(__name__)
-CORS(app)
+CORS(app, origins=PAGE_ORIGIN)
 socketio = SocketIO(
     app,
-    cors_allowed_origins="*"
+    cors_allowed_origins=is_our_page
 )
+
+@app.before_request
+def refuse_other_websites():
+    origin = request.headers.get("Origin")
+    if origin and not is_our_page(origin):
+        return jsonify({"error": "Requests from other websites are refused."}), 403
+
+def public(stream):
+    """A stream as the browser may see it: without the password."""
+    if stream is None:
+        return None
+    shown = {k: v for k, v in dict(stream).items() if k != "password"}
+    parts = urlsplit(shown["url"])
+    if parts.password:
+        shown["url"] = parts._replace(netloc=f"***@{parts.netloc.rpartition('@')[2]}").geturl()
+    return shown | {"has_password": bool(stream["password"] or parts.password)}
+
 worker_process = None
 CAMERA_API = "http://stream-cam:5000"
 
@@ -89,7 +114,7 @@ def get_streams():
             SELECT * FROM streams 
             ORDER BY (CASE WHEN id = 'local' THEN 0 ELSE 1 END), display_name ASC
         '''
-        streams = [dict(row) for row in conn.execute(query).fetchall()]
+        streams = [public(row) for row in conn.execute(query).fetchall()]
     return jsonify(streams)
 
 @app.route('/streams', methods=['POST'])
@@ -113,6 +138,15 @@ def add_stream():
 def update_stream(stream_id):
     data = request.json
     with get_db_connection() as conn:
+        saved = conn.execute('SELECT * FROM streams WHERE id = ?', (stream_id,)).fetchone()
+        if not saved:
+            return jsonify({"error": "No such stream"}), 404
+        url, password = data.get('url', ''), data.get('password', '')
+        if url == public(saved)["url"]:
+            url = saved["url"]
+        # The browser never gets the saved password, so an empty one means "keep it", unless the address now points elsewhere.
+        if not password and urlsplit(url)[:2] == urlsplit(saved["url"])[:2]:
+            password = saved["password"]
         conn.execute('''
             UPDATE streams 
             SET name = ?, display_name = ?, url = ?, type = ?, username = ?, password = ?
@@ -120,10 +154,10 @@ def update_stream(stream_id):
         ''', (
             data.get('name', '').replace(' ', '_').lower(),
             data.get('display_name', ''),
-            data.get('url', ''),
+            url,
             data.get('type', ''),
             data.get('username', ''),
-            data.get('password', ''),
+            password,
             stream_id
         ))
     return jsonify({"status": "updated"})
@@ -145,7 +179,6 @@ def serve_hls(filename):
     elif filename.endswith('.m3u8'):
         response.headers['Content-Type'] = 'application/vnd.apple.mpegurl'
 
-    response.headers['Access-Control-Allow-Origin'] = '*'
     response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
     return response
 
@@ -323,7 +356,7 @@ def system_start():
             cam_resp = requests.post(f"{CAMERA_API}/start", json=active_stream_config, timeout=5)
             if cam_resp.status_code != 200:
                  return jsonify({"error": f"Camera service error: {cam_resp.text}"}), 500
-            return jsonify({"status": "System Online", "stream": active_stream_config}), 200
+            return jsonify({"status": "System Online", "stream": public(active_stream_config)}), 200
         except requests.exceptions.ConnectionError:
             if i < max_retries - 1:
                 time.sleep(2)
@@ -363,7 +396,7 @@ def system_status():
     return {
         "status": "ok", 
         "worker_alive": worker_alive,
-        "active_stream": active_stream_config,
+        "active_stream": public(active_stream_config),
         "message": f"AI Worker is active ({active_stream_config['name'] if active_stream_config else 'None'})" if worker_alive else "AI Worker is stopped", 
         "timestamp": timestamp
     }
